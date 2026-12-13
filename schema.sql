@@ -15,6 +15,8 @@ drop policy if exists "solo usuarios del taller" on public.docs;
 create policy "solo usuarios del taller" on public.docs
   for all to authenticated using (true) with check (true);
 revoke all on public.docs from anon;
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.docs to authenticated;
 
 -- Mezcla profunda de JSON (para actualizar solo algunos campos)
 create or replace function public.jsonb_deep_merge(a jsonb, b jsonb)
@@ -40,6 +42,8 @@ begin
   if not found then raise exception 'no existe %', p; end if;
 end $$;
 revoke execute on function public.docs_update(text, jsonb) from anon;
+grant execute on function public.docs_update(text, jsonb) to authenticated;
+grant execute on function public.jsonb_deep_merge(jsonb, jsonb) to authenticated;
 
 -- Cambios en tiempo real para que los dos veáis lo mismo
 alter table public.docs replica identity full;

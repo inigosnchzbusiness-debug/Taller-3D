@@ -178,6 +178,9 @@ table.q tr:last-child td{border-bottom:0}
 .mod{background:var(--card);border-radius:14px;padding:14px 16px;box-shadow:var(--sh)}
 .mod h3{font-family:Inter,sans-serif;font-size:17px;font-weight:700;margin:6px 0 2px}
 .mref{font-weight:700;color:var(--slate)}
+.g2c{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:14px}
+#v-control .over{margin:0 0 14px}
+#v-control th,#v-control td{padding:6px 10px;text-align:start}
 .fold{background:var(--card);border-radius:14px;padding:16px;box-shadow:var(--sh);text-align:start;border:0;cursor:pointer;display:grid;gap:4px;font:inherit;color:inherit}
 .fold:hover{box-shadow:0 0 0 2px var(--slate)}.fold b{font-size:17px}.fold b::before{content:"📁 "}
 .crumb{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px}.crumb h3{margin:0;font-size:20px}
@@ -215,6 +218,7 @@ dialog:has(#xf){width:min(600px,96vw)}
     <a href="#pedidos">Pedidos</a>
     <a href="#planificacion">Planificación</a>
     <a href="#stock">Stock</a>
+    <a href="#control">Control</a>
     <a href="#maquinas">Máquinas</a>
     <a href="#ajustes">Ajustes</a>
   </nav>
@@ -224,6 +228,7 @@ dialog:has(#xf){width:min(600px,96vw)}
   <div id="msg"></div>
   <section id="v-pedidos"></section>
   <section id="v-stock" hidden></section>
+  <section id="v-control" hidden></section>
   <section id="v-planificacion" hidden></section>
   <section id="v-maquinas" hidden></section>
   <section id="v-ajustes" hidden></section>
@@ -248,6 +253,8 @@ const ESTADOS=[
 const EST=Object.fromEntries(ESTADOS);
 const TIPOS={imp:'Solo impresión',escimp:'Escaneo e impresión',esc:'Solo escaneo'};
 const PAGOS={efectivo:'Efectivo (B)',wallapop:'Wallapop',bizum:'Bizum'};
+const COBRA={adrian:'Adrián',inigo:'Iñigo'};
+const cobraSel=(name,v,attr)=>`<select ${attr||`name="${name}"`}><option value="">Sin indicar</option>${Object.entries(COBRA).map(([k,l])=>`<option value="${k}" ${v===k?'selected':''}>${l}</option>`).join('')}</select>`;
 const PASOS=[['esc','Escaneo'],['edic','Edición del modelo'],['imp','Impresión'],['post','Postprocesado']];
 
 const MATS=[['pla','PLA',20],['petg','PETG',22],['abs','ABS',22],['asa','ASA',26],['tpu','TPU',30],['nylon','Nylon',45]];
@@ -404,7 +411,7 @@ function renderPedidos(){
   el.onclick=e=>{const b=e.target.closest('button');const o=O[el.dataset.id];
    if(b){e.stopPropagation();
     if(b.dataset.to)setEstado(o,b.dataset.to);
-    if(b.dataset.pay)save(o.id,{pagado:!o.pagado},o.pagado?'Marcado como no pagado':'Marcado como pagado');return}
+    if(b.dataset.pay)payDialog(o);return}
    openEditor(o.id)};
   el.onkeydown=e=>{if(e.key==='Enter'&&e.target===el)openEditor(el.dataset.id)};
  });
@@ -490,7 +497,8 @@ function drawEditor(){
    <div class="pays">${Object.entries(PAGOS).map(([k,l])=>`<label><input type="radio" name="pago" value="${k}" ${o.pago===k?'checked':''}>${l}</label>`).join('')}</div>
    <div class="g2" style="margin-top:12px"><label>Precio final a mano (vacío = sugerido)<input type="number" inputmode="decimal" min="0" step="0.5" data-q="precio" value="${esc(q.precio)}"></label>
    <label>Prioridad en la cola (1 = primero)<input type="number" min="1" step="1" data-f="prio" value="${esc(o.prio)}"></label></div>
-   <label class="chk"><input type="checkbox" data-f="pagado" ${o.pagado?'checked':''}> Ya está pagado</label>
+   <div class="g2" style="margin-top:12px;align-items:end"><label class="chk" style="margin:0"><input type="checkbox" data-f="pagado" ${o.pagado?'checked':''}> Ya está pagado</label>
+   <label>Lo ha cobrado${cobraSel('',o.cobra||'','data-f="cobra"')}</label></div>
    <label style="margin-top:12px">Notas internas<textarea data-f="notas">${esc(o.notas)}</textarea></label>
   </div>
   ${editing.id&&ACTIVE.concat(['listo']).includes(o.estado)?`<div class="box"><h3>Avance del trabajo</h3><div class="steps" id="steps"></div></div>`:''}
@@ -575,6 +583,7 @@ async function saveEditor(keepOpen){
   $('#frc').onclick=()=>{editing.force=true;saveEditor(keepOpen)};$('#rld').onclick=()=>openEditor(editing.id);return;
  }
  if(o.estado==='aceptado'&&!o.aceptadoEn)o.aceptadoEn=Date.now();
+ if(o.pagado&&!o.pagadoEn)o.pagadoEn=Date.now();
  if(o.estado==='enviado'&&!o.enviadoEn)o.enviadoEn=Date.now();
  delete o.q.mat;delete o.q.uds;delete o.q.hImp;
  const c=calc(o);o.precioFinal=c.precio;
@@ -588,10 +597,56 @@ async function saveEditor(keepOpen){
   toast('Guardado');stockOnEstado({...o,id},o.estado);if(keepOpen){O[id]={...data,id};PLAN=schedule();drawEditor()}else $('#dlg').close();
  }catch(e){toast('No se pudo guardar: '+(e?.message||e?.code||'error'))}
 }
+function payDialog(o){
+ const c=calc(o);
+ miniDialog('Cobrado: '+esc(refOf(o)),`<p style="margin:0 0 12px"><b>${esc(o.cliente||'')}</b> · ${esc(PAGOS[o.pago]||'')}</p>
+ <div class="g2"><label>¿Quién lo ha cobrado?${cobraSel('cobra',o.cobra||'')}</label>
+ <label>Importe cobrado (€)<input type="number" name="imp" min="0" step="0.01" value="${esc(Math.round(num(o.precioFinal||c.precio)*100)/100)}"></label></div>`,'Marcar como cobrado',async fd=>{
+  const cobra=fd.get('cobra')||'';if(!cobra)return toast('Elige quién lo ha cobrado');
+  await save(o.id,{pagado:true,pagadoEn:Date.now(),cobra,precioFinal:num(fd.get('imp'))},'Marcado como cobrado');$('#dlg').close()});
+}
 async function save(id,patch,msg){
  try{await db.doc('pedidos/'+id).update({...patch,ts:Date.now()});toast(msg)}catch(e){toast('No se pudo guardar')}
 }
 
+/* ---------- control de cobros ---------- */
+let cper='mes';
+function cobroOf(o){
+ const pzs=Array.isArray(o.udsVendidas)&&o.udsVendidas.length?[...o.udsVendidas.map((u,i)=>({id:'v'+i,nombre:'',cant:1,m:u.mat,g:u.g,h:u.h})),...(o.sinImprimir?[]:piezas(o.q||{}))]:piezas(o.q||{});
+ const c=calc({...o,q:{...(o.q||{}),piezas:pzs}});
+ const cobrado=num(o.precioFinal)||c.precio,pg=S.pagos[o.pago||'efectivo']||{com:0,fijo:0,imp:0};
+ const comision=cobrado*num(pg.com)/100+(cobrado>0?num(pg.fijo):0),impuestos=cobrado*num(pg.imp)/100;
+ const costes=c.material+c.elec+c.amort+c.extras,gan=cobrado-comision-impuestos-costes;
+ return{cobrado,material:c.material,luz:c.elec,amort:c.amort,extras:c.extras,costes,comision,impuestos,gan,hTrab:c.hTrab,cuando:o.pagadoEn||o.aceptadoEn||o.creado||o.ts||0};
+}
+function renderControl(){
+ const now=new Date(),y=now.getFullYear(),mo=now.getMonth();
+ const per={mes:['Este mes',+new Date(y,mo,1),Infinity],ant:['Mes pasado',+new Date(y,mo-1,1),+new Date(y,mo,1)],anio:['Este año',+new Date(y,0,1),Infinity],todo:['Todo',0,Infinity]};
+ const [,ini,fin]=per[cper];
+ const rows=Object.values(O).filter(o=>o.pagado&&!o.paraStock&&o.estado!=='rechazado').map(o=>({o,c:cobroOf(o)})).filter(r=>r.c.cuando>=ini&&r.c.cuando<fin).sort((a,b)=>b.c.cuando-a.c.cuando);
+ const T=k=>rows.reduce((a,r)=>a+r.c[k],0),tot=T('cobrado'),gan=T('gan'),pct=v=>tot>0?Math.round(v/tot*1000)/10+' %':'–';
+ const grp=(key,labels)=>Object.entries(labels).map(([k,l])=>{const rs=rows.filter(r=>(r.o[key]||'')===k),c=rs.reduce((a,r)=>a+r.c.cobrado,0),g=rs.reduce((a,r)=>a+r.c.gan,0);return{l,n:rs.length,c,g}}).filter(x=>x.n);
+ const tbl=(t,h,xs)=>`<div class="box"><h3>${t}</h3>${xs.length?`<table class="stack"><thead><tr><th>${h}</th><th>Ventas</th><th>Cobrado</th><th>% del total</th><th>Ganancia</th><th>Margen</th></tr></thead><tbody>${xs.map(x=>`<tr><td><b>${esc(x.l)}</b></td><td>${x.n}</td><td>${eur(x.c)}</td><td>${pct(x.c)}</td><td>${eur(x.g)}</td><td>${x.c>0?Math.round(x.g/x.c*1000)/10+' %':'–'}</td></tr>`).join('')}</tbody></table>`:'<p class="muted" style="margin:0">Nada en este periodo.</p>'}</div>`;
+ const sinQuien=rows.filter(r=>!r.o.cobra).length;
+ $('#v-control').innerHTML=`<div class="bar"><h2>Control de cobros</h2><select id="cper" aria-label="Periodo" style="width:auto">${Object.entries(per).map(([k,[l]])=>`<option value="${k}" ${k===cper?'selected':''}>${l}</option>`).join('')}</select></div>
+ <p class="muted" style="margin-top:-8px">Solo cuenta lo que está marcado como pagado. La ganancia es lo cobrado menos material, luz, desgaste de las máquinas, extras, comisiones e impuestos. Vuestras horas de trabajo no se restan.</p>
+ <div class="over">
+  <div class="tile"><small>Cobrado</small><b>${eur(tot)}</b></div>
+  <div class="tile"><small>Costes (material, luz, máquinas)</small><b>${eur(T('costes'))}</b></div>
+  <div class="tile"><small>Impuestos y comisiones</small><b>${eur(T('impuestos')+T('comision'))}</b></div>
+  <div class="tile"><small>Ganancia neta</small><b style="color:${gan<0?'var(--red)':'var(--ok)'}">${eur(gan)}</b><small>${pct(gan)} de lo cobrado</small></div>
+ </div>
+ ${sinQuien?`<div class="note" style="margin-bottom:14px">${sinQuien} ${sinQuien===1?'cobro no tiene':'cobros no tienen'} indicado quién lo cobró. Puedes ponerlo abriendo el pedido.</div>`:''}
+ <div class="g2c">${tbl('Por persona','Persona',grp('cobra',{...COBRA,'':'Sin indicar'}))}${tbl('Por método','Método',grp('pago',PAGOS))}</div>
+ <div class="box"><h3>Desglose de costes</h3><div class="res">
+  <div class="k"><span>Material</span><b>${eur(T('material'))}</b></div><div class="k"><span>Luz</span><b>${eur(T('luz'))}</b></div>
+  <div class="k"><span>Desgaste de máquinas</span><b>${eur(T('amort'))}</b></div><div class="k"><span>Extras</span><b>${eur(T('extras'))}</b></div>
+  <div class="k"><span>Comisiones</span><b>${eur(T('comision'))}</b></div><div class="k"><span>Impuestos</span><b>${eur(T('impuestos'))}</b></div></div></div>
+ <div class="box"><h3>Cobros (${rows.length})</h3>${rows.length?`<table class="stack"><thead><tr><th>Fecha</th><th>Pedido</th><th>Cliente</th><th>Método</th><th>Cobró</th><th>Cobrado</th><th>Costes</th><th>Imp. y com.</th><th>Ganancia</th><th>Margen</th></tr></thead><tbody>
+  ${rows.map(({o,c})=>`<tr data-id="${esc(o.id)}" style="cursor:pointer"><td>${c.cuando?esc(new Date(c.cuando).toLocaleDateString('es-ES')):'–'}</td><td>${esc(refOf(o))}</td><td>${esc(o.cliente||'')}</td><td>${esc(PAGOS[o.pago]||'')}</td><td>${esc(COBRA[o.cobra]||'–')}</td><td>${eur(c.cobrado)}</td><td>${eur(c.costes)}</td><td>${eur(c.impuestos+c.comision)}</td><td><b style="color:${c.gan<0?'var(--red)':'var(--ok)'}">${eur(c.gan)}</b></td><td>${c.cobrado>0?Math.round(c.gan/c.cobrado*1000)/10+' %':'–'}</td></tr>`).join('')}</tbody></table>`:'<p class="muted" style="margin:0">No hay cobros en este periodo.</p>'}</div>`;
+ $('#cper').onchange=e=>{cper=e.target.value;renderControl()};
+ document.querySelectorAll('#v-control tr[data-id]').forEach(tr=>tr.onclick=()=>openEditor(tr.dataset.id));
+}
 /* ---------- stock de modelos ---------- */
 let MOD={},sfilt='',scarp=null;
 const carpetas=()=>[...new Set([...(S.carpetas||[]),...Object.values(MOD).map(m=>m.carpeta).filter(Boolean)])].sort((a,b)=>a.localeCompare(b,'es'));
@@ -634,7 +689,7 @@ function renderStock(){
   <button class="pri" id="addmod">+ Nuevo modelo</button></div>
  <p class="muted" style="margin-top:-8px">Organiza los modelos en carpetas (por ejemplo «Seat Ibiza»). Cada modelo lleva el mismo número que su carpeta en el ordenador (Pieza nº001) y dentro guardas cada pieza hecha con su tiempo, material y gramos. Al pulsar «Vendida» se descuenta del stock; si no hay, va a Planificación.</p>
  ${body}`;
- $('#addmod').onclick=()=>modEditor(null,scarp||'');
+ $('#addmod').onclick=()=>{if(!carpetas().length){toast('Primero crea una carpeta');return folderDialog(null)}modEditor(null,scarp||'')};
  const sq=$('#sq');sq.oninput=()=>{sfilt=sq.value;const p=sq.selectionStart;renderStock();const n=$('#sq');n.focus();n.setSelectionRange(p,p)};
  document.querySelectorAll('#v-stock .fold[data-f]').forEach(b=>b.onclick=()=>{scarp=b.dataset.f;renderStock();scrollTo(0,0)});
  const af=$('#addf');if(af)af.onclick=()=>folderDialog(null);
@@ -668,7 +723,7 @@ function modEditor(id,carp){
  <div class="ed"><div><div class="box"><h3>Modelo</h3>
   <div class="g2"><label>Nº de pieza (como la carpeta)<input type="number" min="1" step="1" data-m="num" value="${esc(m.num)}"></label>
   <label>Nombre<input data-m="nombre" value="${esc(m.nombre)}" required placeholder="Ej.: soporte de auriculares"></label></div>
-  <label style="margin-top:12px">Carpeta<select data-m="carpeta"><option value="">Sin carpeta</option>${carpetas().map(n=>`<option ${n===m.carpeta?'selected':''}>${esc(n)}</option>`).join('')}</select></label>
+  <label style="margin-top:12px">Carpeta<select data-m="carpeta" required>${m.carpeta?'':'<option value="">Elige una carpeta</option>'}${carpetas().map(n=>`<option ${n===m.carpeta?'selected':''}>${esc(n)}</option>`).join('')}</select></label>
   <div class="g3" style="margin-top:12px"><label>Material<select data-m="mat">${S.materiales.map(x=>`<option value="${esc(x.id)}" ${x.id===m.mat?'selected':''}>${esc(x.nombre)}</option>`).join('')}</select></label>
   <label>Gramos por pieza (referencia)<input type="number" inputmode="decimal" min="0" step="0.1" data-m="g" value="${esc(m.g)}"></label>
   <label>Horas por pieza (referencia, Bambu Studio)<input type="number" inputmode="decimal" min="0" step="0.05" data-m="h" value="${esc(m.h)}"></label>
@@ -687,7 +742,7 @@ function modEditor(id,carp){
  $('#mcl').onclick=()=>$('#dlg').close();
  const del=$('#mdel');if(del)del.onclick=async()=>{if(!del.dataset.sure){del.dataset.sure=1;del.textContent='Pulsa otra vez para borrarlo';return}
   try{await db.doc('modelos/'+id).delete();toast('Modelo borrado');$('#dlg').close()}catch{toast('No se pudo borrar')}};
- f.onsubmit=async e=>{e.preventDefault();if(!String(m.nombre).trim())return toast('Falta el nombre');
+ f.onsubmit=async e=>{e.preventDefault();if(!String(m.nombre).trim())return toast('Falta el nombre');if(!m.carpeta)return toast('Elige una carpeta');
   const n=Math.round(num(m.num));if(Object.values(MOD).some(x=>x.id!==id&&num(x.num)===n))return toast('Ya hay un modelo con el nº '+String(n).padStart(3,'0'));
   const data={num:n,carpeta:m.carpeta||'',nombre:m.nombre,mat:m.mat,g:num(m.g),h:num(m.h),hPost:num(m.hPost),precio:num(m.precio),uds:id?udsOf(MOD[id]||m):[],stock:id?udsOf(MOD[id]||m).length:0,anunciado:!!m.anunciado,notas:m.notas||'',ts:Date.now()};
   try{await db.doc('modelos/'+(id||'m'+Date.now().toString(36))).set(data);toast('Modelo guardado');$('#dlg').close()}catch{toast('No se pudo guardar')}};
@@ -712,12 +767,13 @@ function sellDialog(m){
  <div class="g2"><label>Unidades vendidas<input type="number" name="cant" min="1" step="1" value="1"></label>
  <label>Comprador (usuario de Wallapop)<input name="cliente" required></label>
  <label>Precio total cobrado (€)<input type="number" name="precio" min="0" step="0.01" data-u="${esc(num(m.precio))}" value="${esc(num(m.precio)||'')}"></label>
+ <label>¿Quién lo ha cobrado?${cobraSel('cobra','')}</label>
  <label>Forma de pago<select name="pago">${Object.entries(PAGOS).map(([k,l])=>`<option value="${k}" ${k==='wallapop'?'selected':''}>${l}</option>`).join('')}</select></label></div>
  <p class="muted" style="font-size:14px;margin:12px 0 0">Se guarda como pagado. Si es por Wallapop, la fecha límite de envío será el ${esc(fmtDay(+dl))} (${esc(num(S.diasWallapop)||5)} días laborables).</p>`,'Registrar venta',async fd=>{
   const cant=Math.max(1,Math.round(num(fd.get('cant')))),cli=String(fd.get('cliente')||'').trim(),pago=fd.get('pago'),precio=num(fd.get('precio'));
-  if(!cli)return toast('Falta el comprador');
+  if(!cli)return toast('Falta el comprador');const cobra=fd.get('cobra')||'';if(!cobra)return toast('Elige quién lo ha cobrado');
   const all=udsOf(m),desde=Math.min(cant,all.length),falta=cant-desde;
-  const o=modOrder(m,{cliente:cli,pago,pagado:true,origen:'stock',desdeStock:desde,
+  const o=modOrder(m,{cliente:cli,pago,pagado:true,pagadoEn:Date.now(),cobra,origen:'stock',desdeStock:desde,
    estado:falta?'aceptado':'listo',aceptadoEn:Date.now(),limite:pago==='wallapop'?isoDay(dl):'',
    notas:desde?`${desde} de stock${falta?`, ${falta} por imprimir`:''}`:'Sin stock: hay que imprimirla'});
   o.q.piezas[0].cant=Math.max(1,falta);o.q.precio=precio||'';if(!falta)o.q.piezas[0].cant=cant;
@@ -935,10 +991,10 @@ function renderMaq(){
  <td><input type="number" min="1" data-sc="vida" value="${esc(S.escaner?.vida)}"></td><td><input type="number" min="0" data-sc="w" value="${esc(S.escaner?.w)}"></td><td>${eur(amortH(S.escaner))}</td></tr></tbody></table></div>`;
  $('#scn').addEventListener('change',async e=>{const k=e.target.dataset.sc;if(!k)return;S.escaner={...S.escaner,[k]:k==='nombre'?e.target.value:num(e.target.value)};
   try{await db.doc('config/ajustes').update({escaner:S.escaner});toast('Escáner guardado')}catch{toast('No se pudo guardar')}});
- $('#addq').onclick=async()=>{const id='m'+Date.now().toString(36);try{await db.doc('maquinas/'+id).set({nombre:'Nueva impresora',tipo:'impresora',precio:0,vida:5000,w:200,mant:false})}catch{toast('No se pudo añadir')}};
+ $('#addq').onclick=async()=>{const id='m'+Date.now().toString(36);try{await db.doc('maquinas/'+id).set({nombre:'Nueva impresora',tipo:'impresora',precio:0,vida:5000,w:200,mant:false})}catch(e){toast('No se pudo añadir: '+(e?.message||'error'))}};
  document.querySelectorAll('#v-maquinas tr[data-id]').forEach(tr=>tr.addEventListener('change',async e=>{
   const k=e.target.dataset.k;if(!k)return;const v=e.target.type==='checkbox'?e.target.checked:(['precio','vida','w'].includes(k)?num(e.target.value):e.target.value);
-  try{await db.doc('maquinas/'+tr.dataset.id).update({[k]:v});toast('Impresora guardada')}catch{toast('No se pudo guardar')}}));
+  try{await db.doc('maquinas/'+tr.dataset.id).update({[k]:v});toast('Impresora guardada')}catch(e){toast('No se pudo guardar: '+(e?.message||'error'))}}));
  document.querySelectorAll('#v-maquinas [data-del]').forEach(b=>b.onclick=async()=>{
   if(b.dataset.sure){try{await db.doc('maquinas/'+b.dataset.del).delete();toast('Impresora borrada')}catch{toast('No se pudo borrar')}}
   else{b.dataset.sure=1;b.textContent='¿Seguro?';setTimeout(()=>{b.textContent='Borrar';delete b.dataset.sure},3000)}});
@@ -977,7 +1033,7 @@ function renderAjustes(){
 }
 
 /* ---------- router y render ---------- */
-const VIEWS=['pedidos','planificacion','stock','maquinas','ajustes'];
+const VIEWS=['pedidos','planificacion','stock','control','maquinas','ajustes'];
 let view='pedidos';
 function route(){view=VIEWS.includes(location.hash.slice(1))?location.hash.slice(1):'pedidos';
  VIEWS.forEach(v=>$('#v-'+v).hidden=v!==view);
@@ -988,6 +1044,7 @@ function renderView(force){
  if(view==='pedidos'&&!(document.activeElement?.id==='fq'))renderPedidos();
  if(view==='planificacion')renderPlan();
  if(view==='stock'&&!$('#dlg').open&&document.activeElement?.id!=='sq')renderStock();
+ if(view==='control')renderControl();
  if(view==='maquinas'&&(force||!document.activeElement?.closest('#v-maquinas')))renderMaq();
  if(view==='ajustes'&&force)renderAjustes();
  if($('#dlg').open&&editing&&$('#sum')){updSum()}
