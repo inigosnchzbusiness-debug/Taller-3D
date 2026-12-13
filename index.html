@@ -637,13 +637,17 @@ function renderControl(){
   <div class="tile"><small>Ganancia neta</small><b style="color:${gan<0?'var(--red)':'var(--ok)'}">${eur(gan)}</b><small>${pct(gan)} de lo cobrado</small></div>
  </div>
  ${sinQuien?`<div class="note" style="margin-bottom:14px">${sinQuien} ${sinQuien===1?'cobro no tiene':'cobros no tienen'} indicado quién lo cobró. Puedes ponerlo abriendo el pedido.</div>`:''}
- <div class="g2c">${tbl('Por persona','Persona',grp('cobra',{...COBRA,'':'Sin indicar'}))}${tbl('Por método','Método',grp('pago',PAGOS))}</div>
+ ${tbl('Por método','Método',grp('pago',PAGOS))}
  <div class="box"><h3>Desglose de costes</h3><div class="res">
   <div class="k"><span>Material</span><b>${eur(T('material'))}</b></div><div class="k"><span>Luz</span><b>${eur(T('luz'))}</b></div>
   <div class="k"><span>Desgaste de máquinas</span><b>${eur(T('amort'))}</b></div><div class="k"><span>Extras</span><b>${eur(T('extras'))}</b></div>
   <div class="k"><span>Comisiones</span><b>${eur(T('comision'))}</b></div><div class="k"><span>Impuestos</span><b>${eur(T('impuestos'))}</b></div></div></div>
- <div class="box"><h3>Cobros (${rows.length})</h3>${rows.length?`<table class="stack"><thead><tr><th>Fecha</th><th>Pedido</th><th>Cliente</th><th>Método</th><th>Cobró</th><th>Cobrado</th><th>Costes</th><th>Imp. y com.</th><th>Ganancia</th><th>Margen</th></tr></thead><tbody>
-  ${rows.map(({o,c})=>`<tr data-id="${esc(o.id)}" style="cursor:pointer"><td>${c.cuando?esc(new Date(c.cuando).toLocaleDateString('es-ES')):'–'}</td><td>${esc(refOf(o))}</td><td>${esc(o.cliente||'')}</td><td>${esc(PAGOS[o.pago]||'')}</td><td>${esc(COBRA[o.cobra]||'–')}</td><td>${eur(c.cobrado)}</td><td>${eur(c.costes)}</td><td>${eur(c.impuestos+c.comision)}</td><td><b style="color:${c.gan<0?'var(--red)':'var(--ok)'}">${eur(c.gan)}</b></td><td>${c.cobrado>0?Math.round(c.gan/c.cobrado*1000)/10+' %':'–'}</td></tr>`).join('')}</tbody></table>`:'<p class="muted" style="margin:0">No hay cobros en este periodo.</p>'}</div>`;
+ ${[...Object.entries(COBRA),['','Sin indicar']].map(([k,l])=>{const rs=rows.filter(r=>(r.o.cobra||'')===k);if(!k&&!rs.length)return'';
+  const t=x=>rs.reduce((a,r)=>a+r.c[x],0),tc=t('cobrado'),tg=t('gan');
+  return`<div class="box"><h3>${k?'Cobros de '+esc(l):'Cobros sin indicar quién'} <span class="muted" style="font-weight:500">· ${rs.length} · ${eur(tc)} · ganancia ${eur(tg)} (${tc>0?Math.round(tg/tc*1000)/10+' %':'–'})</span></h3>
+  ${rs.length?`<table class="stack"><thead><tr><th>Fecha</th><th>Pedido</th><th>Cliente</th><th>Método</th><th>Cobrado</th><th>Costes</th><th>Imp. y com.</th><th>Ganancia</th><th>Margen</th></tr></thead><tbody>
+  ${rs.map(({o,c})=>`<tr data-id="${esc(o.id)}" style="cursor:pointer"><td>${c.cuando?esc(new Date(c.cuando).toLocaleDateString('es-ES')):'–'}</td><td>${esc(refOf(o))}</td><td>${esc(o.cliente||'')}</td><td><span class="tag">${esc(PAGOS[o.pago]||'')}</span></td><td>${eur(c.cobrado)}</td><td>${eur(c.costes)}</td><td>${eur(c.impuestos+c.comision)}</td><td><b style="color:${c.gan<0?'var(--red)':'var(--ok)'}">${eur(c.gan)}</b></td><td>${c.cobrado>0?Math.round(c.gan/c.cobrado*1000)/10+' %':'–'}</td></tr>`).join('')}
+  <tr><td><b>Total</b></td><td></td><td></td><td></td><td><b>${eur(tc)}</b></td><td><b>${eur(t('costes'))}</b></td><td><b>${eur(t('impuestos')+t('comision'))}</b></td><td><b>${eur(tg)}</b></td><td><b>${tc>0?Math.round(tg/tc*1000)/10+' %':'–'}</b></td></tr></tbody></table>`:'<p class="muted" style="margin:0">Nada cobrado en este periodo.</p>'}</div>`}).join('')}`;
  $('#cper').onchange=e=>{cper=e.target.value;renderControl()};
  document.querySelectorAll('#v-control tr[data-id]').forEach(tr=>tr.onclick=()=>openEditor(tr.dataset.id));
 }
@@ -1037,6 +1041,7 @@ const VIEWS=['pedidos','planificacion','stock','control','maquinas','ajustes'];
 let view='pedidos';
 function route(){view=VIEWS.includes(location.hash.slice(1))?location.hash.slice(1):'pedidos';
  VIEWS.forEach(v=>$('#v-'+v).hidden=v!==view);
+ $('#kpi').style.display=['pedidos','planificacion'].includes(view)?'':'none';
  document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+view));
  renderView(true)}
 function renderView(force){
