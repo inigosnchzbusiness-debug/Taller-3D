@@ -981,6 +981,11 @@ async function login(sb){
   $('#le').focus();
  });
 }
+let seeded=false;
+function seedMaq(){/* primera vez: añade la H2S si no hay ninguna máquina */
+ if(seeded||!loaded.m||!loaded.s||S.maqIni||Object.keys(M).length)return;seeded=true;
+ db.doc('maquinas/h2s').set({nombre:'Bambu Lab H2S',tipo:'impresora',precio:1399,vida:5000,w:250,mant:false}).then(()=>db.doc('config/ajustes').set({...structuredClone(S),maqIni:true})).catch(()=>{seeded=false});
+}
 /* ---------- conexión ---------- */
 (async()=>{
  const cfg=window.TALLER_CONFIG||{};
@@ -996,8 +1001,8 @@ async function login(sb){
  db.collection('pedidos').onSnapshot(s=>{O={};s.docs.forEach(d=>O[d.id]={...d.data(),id:d.id});if(!s.metadata.fromCache){loaded.o=true;clearTimeout(timer);$('#msg').innerHTML=''}renderView()},err);
  db.collection('modelos').onSnapshot(s=>{MOD={};s.docs.forEach(d=>MOD[d.id]={...d.data(),id:d.id});renderView()},err);
  db.collection('placas').onSnapshot(s=>{P={};s.docs.forEach(d=>P[d.id]={...d.data(),id:d.id});renderView()},err);
- db.collection('maquinas').onSnapshot(s=>{M={};s.docs.forEach(d=>M[d.id]={...d.data(),id:d.id});if(!s.metadata.fromCache)loaded.m=true;renderView(view==='maquinas'&&!document.activeElement?.closest('#v-maquinas'))},err);
- db.doc('config/ajustes').onSnapshot(s=>{if(s.exists){const d=structuredClone(s.data());S={...structuredClone(DEF),...d,pagos:{...DEF.pagos,...(d.pagos||{})}};S.materiales=MATS.map(([id,nombre,kg])=>({id,nombre,kg:(d.materiales||[]).find(m=>m.id===id)?.kg??kg}))}loaded.s=true;
+ db.collection('maquinas').onSnapshot(s=>{M={};s.docs.forEach(d=>M[d.id]={...d.data(),id:d.id});if(!s.metadata.fromCache){loaded.m=true;seedMaq()}renderView(view==='maquinas'&&!document.activeElement?.closest('#v-maquinas'))},err);
+ db.doc('config/ajustes').onSnapshot(s=>{if(s.exists){const d=structuredClone(s.data());S={...structuredClone(DEF),...d,pagos:{...DEF.pagos,...(d.pagos||{})}};S.materiales=MATS.map(([id,nombre,kg])=>({id,nombre,kg:(d.materiales||[]).find(m=>m.id===id)?.kg??kg}))}loaded.s=true;seedMaq();
   if(view==='ajustes'&&!document.activeElement?.closest('#v-ajustes'))renderAjustes();renderView()},err);
 })();
 }
