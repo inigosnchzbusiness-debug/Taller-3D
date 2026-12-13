@@ -184,8 +184,9 @@ table.q tr:last-child td{border-bottom:0}
 dialog:has(#xf){width:min(600px,96vw)}
 #login{position:fixed;inset:0;z-index:100;background:var(--red);display:grid;place-items:center;padding:16px}
 #login[hidden]{display:none}
-#lf{background:var(--card);color:var(--ink);border-radius:16px;padding:28px;width:min(400px,100%);box-shadow:0 20px 60px #0004;display:grid;gap:14px}
-#lerr{color:var(--red);font-size:14px;min-height:1em}
+#lf,#pf{background:var(--card);color:var(--ink);border-radius:16px;padding:28px;width:min(400px,100%);box-shadow:0 20px 60px #0004;display:grid;gap:14px}
+#lerr,#perr{color:var(--red);font-size:14px;min-height:1em}
+#lf[hidden],#pf[hidden]{display:none}
 .who button{background:transparent;border:1px solid #ffffff80;color:#fff;min-height:32px;padding:3px 10px;font-size:13px;margin-left:8px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
@@ -196,7 +197,12 @@ dialog:has(#xf){width:min(600px,96vw)}
 <div id="login" hidden><form id="lf"><h1>Taller 3D</h1><p class="muted" style="margin:0">Entra con vuestro correo y contraseña.</p>
 <label>Correo<input id="le" type="email" autocomplete="username" required></label>
 <label>Contraseña<input id="lp" type="password" autocomplete="current-password" required></label>
-<div id="lerr"></div><button class="pri" type="submit">Entrar</button></form></div>
+<div id="lerr"></div><button class="pri" type="submit">Entrar</button>
+<button type="button" id="lolv" class="ghost" style="margin-top:6px">He olvidado la contraseña</button></form>
+<form id="pf" hidden><h1>Taller 3D</h1><p class="muted" style="margin:0">Elige tu contraseña (mínimo 8 caracteres).</p>
+<label>Nueva contraseña<input id="p1" type="password" autocomplete="new-password" minlength="8" required></label>
+<label>Repítela<input id="p2" type="password" autocomplete="new-password" minlength="8" required></label>
+<div id="perr"></div><button class="pri" type="submit">Guardar y entrar</button></form></div>
 <header><div class="wrap">
   <div class="top"><div><h1>Taller 3D</h1><p>Presupuestos, pedidos y máquinas</p></div><div class="who" id="who" hidden></div></div>
   <nav id="nav">
@@ -942,9 +948,29 @@ function makeDb(sb){
   })
  };
 }
+const LINK=(()=>{const h=new URLSearchParams(location.hash.slice(1)),q=new URLSearchParams(location.search);return{tipo:h.get('type')||q.get('type'),error:h.get('error_description')||q.get('error_description')}})();
+function setPassword(sb,session){
+ return new Promise(res=>{
+  const ov=$('#login');ov.hidden=false;$('#lf').hidden=true;$('#pf').hidden=false;
+  $('#pf').onsubmit=async e=>{e.preventDefault();$('#perr').textContent='';
+   if($('#p1').value!==$('#p2').value){$('#perr').textContent='Las dos contraseñas no coinciden.';return}
+   const b=$('#pf button');b.disabled=true;
+   const{error}=await sb.auth.updateUser({password:$('#p1').value});
+   b.disabled=false;
+   if(error){$('#perr').textContent='No se ha podido guardar: '+error.message;return}
+   ov.hidden=true;res(session)};
+  $('#p1').focus();
+ });
+}
 async function login(sb){
  const {data:{session}}=await sb.auth.getSession();
+ if(location.hash||location.search)history.replaceState(null,'',location.pathname);
+ if(session&&(LINK.tipo==='invite'||LINK.tipo==='recovery'||LINK.tipo==='signup'))return setPassword(sb,session);
  if(session)return session;
+ if(LINK.error)$('#lerr').textContent='El enlace del correo no vale o ha caducado. Pide otro con «He olvidado la contraseña».';
+ $('#lolv').onclick=async()=>{const em=$('#le').value.trim();if(!em){$('#lerr').textContent='Escribe tu correo arriba y vuelve a pulsar.';return}
+  const{error}=await sb.auth.resetPasswordForEmail(em,{redirectTo:location.origin+location.pathname});
+  $('#lerr').textContent=error?'No se ha podido enviar: '+error.message:'Te hemos enviado un correo para poner una contraseña nueva.'};
  return new Promise(res=>{
   const ov=$('#login');ov.hidden=false;
   $('#lf').onsubmit=async e=>{e.preventDefault();const b=$('#lf button');b.disabled=true;$('#lerr').textContent='';
