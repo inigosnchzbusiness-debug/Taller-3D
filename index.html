@@ -178,9 +178,15 @@ table.q tr:last-child td{border-bottom:0}
 .mod{background:var(--card);border-radius:14px;padding:14px 16px;box-shadow:var(--sh)}
 .mod h3{font-family:Inter,sans-serif;font-size:17px;font-weight:700;margin:6px 0 2px}
 .mref{font-weight:700;color:var(--slate)}
-.stk{display:flex;align-items:center;gap:10px;margin:12px 0 4px}
+.fold{background:var(--card);border-radius:14px;padding:16px;box-shadow:var(--sh);text-align:start;border:0;cursor:pointer;display:grid;gap:4px;font:inherit;color:inherit}
+.fold:hover{box-shadow:0 0 0 2px var(--slate)}.fold b{font-size:17px}.fold b::before{content:"📁 "}
+.crumb{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px}.crumb h3{margin:0;font-size:20px}
+.stk{display:flex;align-items:center;gap:10px;margin:12px 0 4px;flex-wrap:wrap}
+.ud{display:grid;grid-template-columns:auto repeat(4,minmax(0,1fr)) auto auto;gap:10px;align-items:end;padding:10px 0;border-bottom:1px solid var(--line)}
+.ud .uc{padding-bottom:10px;font-weight:600;white-space:nowrap}.ud .mref{padding-bottom:10px}
+@media(max-width:700px){.ud{grid-template-columns:1fr 1fr}.ud .mref{grid-column:1/-1;padding:0}}
 .stk div{text-align:center;min-width:64px}.stk b{display:block;font-family:"Source Serif 4",serif;font-size:30px;line-height:1}.stk small{color:var(--mut);font-size:12px}
-.stk button{width:44px;padding:0;font-size:20px}
+.stk button{white-space:nowrap}
 dialog:has(#xf){width:min(600px,96vw)}
 #login{position:fixed;inset:0;z-index:100;background:var(--red);display:grid;place-items:center;padding:16px}
 #login[hidden]{display:none}
@@ -587,49 +593,88 @@ async function save(id,patch,msg){
 }
 
 /* ---------- stock de modelos ---------- */
-let MOD={},sfilt='';
+let MOD={},sfilt='',scarp=null;
+const carpetas=()=>[...new Set([...(S.carpetas||[]),...Object.values(MOD).map(m=>m.carpeta).filter(Boolean)])].sort((a,b)=>a.localeCompare(b,'es'));
+const saveCarpetas=l=>{S.carpetas=l;return db.doc('config/ajustes').set(structuredClone(S))};
 const modRef=m=>'Pieza nº'+String(m.num||0).padStart(3,'0');
 const nextModNum=()=>Object.values(MOD).reduce((a,m)=>Math.max(a,num(m.num)),0)+1;
 function addBizDays(d,n){const t=new Date(d);t.setHours(12,0,0,0);while(n>0){t.setDate(t.getDate()+1);if(t.getDay()%6!==0)n--}return t}
 const isoDay=t=>t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0');
 const modCalc=(m,pago)=>calc({tipo:'imp',pago:pago||'wallapop',q:{piezas:[{nombre:m.nombre,cant:1,m:m.mat,g:m.g,h:m.h}],hPost:m.hPost||'',precio:m.precio||''}});
+const udsOf=m=>Array.isArray(m.uds)?m.uds:Array.from({length:Math.max(0,Math.round(num(m.stock)))},(_,i)=>({id:'u'+i,mat:m.mat,g:num(m.g),h:num(m.h),fecha:'',notas:''}));
+const newUd=(m,x={})=>({id:'u'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),mat:m.mat||'pla',g:num(m.g)||'',h:num(m.h)||'',fecha:isoDay(new Date()),notas:'',...x});
+const saveUds=(m,uds)=>{MOD[m.id]={...MOD[m.id],uds,stock:uds.length};return db.doc('modelos/'+m.id).update({uds,stock:uds.length})};
+const udCoste=(m,u)=>modCalc({...m,mat:u.mat,g:u.g,h:u.h}).coste;
 const enCola=m=>Object.values(O).filter(o=>o.modelo===m.id&&ACTIVE.includes(o.estado)).reduce((a,o)=>a+piezas(o.q||{}).reduce((s,x)=>s+(num(x.cant)||1),0),0);
-function renderStock(){
- const f=sfilt.toLowerCase();
- const ms=Object.values(MOD).filter(m=>!f||[modRef(m),m.nombre,m.notas].join(' ').toLowerCase().includes(f)).sort((a,b)=>num(a.num)-num(b.num));
- $('#v-stock').innerHTML=`<div class="bar"><h2>Stock de modelos</h2>
-  <input id="sq" class="search" type="search" placeholder="Buscar nº o nombre" value="${esc(sfilt)}" aria-label="Buscar modelos">
-  <button class="pri" id="addmod">+ Nuevo modelo</button></div>
- <p class="muted" style="margin-top:-8px">Cada modelo lleva el mismo número que su carpeta en el ordenador (Piezas / Pieza nº001). Cuando os compren uno, pulsa «Vendida»: si hay stock se descuenta y el pedido queda listo para enviar; si no, va a Planificación para imprimirlo.</p>
- <div class="mods">${ms.map(m=>{const c=modCalc(m),q=enCola(m);return`<div class="mod" data-id="${esc(m.id)}">
-  <div class="row"><span class="mref">${esc(modRef(m))}</span>${m.anunciado?'<span class="tag">En Wallapop</span>':''}<span class="price">${m.precio?eur(num(m.precio)):''}</span></div>
+function modCard(m,showF){const c=modCalc(m),q=enCola(m);return`<div class="mod" data-id="${esc(m.id)}">
+  <div class="row"><span class="mref">${esc(modRef(m))}</span>${m.anunciado?'<span class="tag">En Wallapop</span>':''}${showF&&m.carpeta?`<span class="tag">📁 ${esc(m.carpeta)}</span>`:''}<span class="price">${m.precio?eur(num(m.precio)):''}</span></div>
   <h3>${esc(m.nombre||'Sin nombre')}</h3>
   <div class="muted" style="font-size:14px">${esc((S.materiales.find(x=>x.id===m.mat)||{}).nombre||'')} · ${esc(num(m.g))} g · ${hrs(num(m.h))} · coste ${eur(c.coste)}${m.precio?' · te queda '+eur(c.gan)+' en Wallapop':''}</div>
-  <div class="stk"><button type="button" class="sm" data-st="-1" aria-label="Uno menos">−</button><div><b>${esc(num(m.stock))}</b><small>en stock</small></div><button type="button" class="sm" data-st="1" aria-label="Uno más">+</button>
+  ${(()=>{const u=udsOf(m).filter(x=>num(x.g)||num(x.h));return u.length?`<div class="muted" style="font-size:14px">Piezas en stock: media ${esc(Math.round(u.reduce((a,x)=>a+num(x.g),0)/u.length*10)/10)} g · ${hrs(u.reduce((a,x)=>a+num(x.h),0)/u.length)}</div>`:''})()}
+  <div class="stk"><div><b>${udsOf(m).length}</b><small>en stock</small></div><button type="button" class="sm" data-a="uds">Ver piezas</button><button type="button" class="sm" data-a="add">+ Añadir pieza</button>
    ${q?`<span class="tag">${q} imprimiéndose</span>`:''}</div>
-  <div class="mv"><button type="button" class="sm ok" data-a="sell">Vendida</button><button type="button" class="sm" data-a="make">Imprimir para stock</button><button type="button" class="sm ghost" data-a="edit">Editar</button></div></div>`}).join('')||'<div class="note">Todavía no hay modelos. Crea el primero con «+ Nuevo modelo».</div>'}</div>`;
- $('#addmod').onclick=()=>modEditor(null);
+  <div class="mv"><button type="button" class="sm ok" data-a="sell">Vendida</button><button type="button" class="sm" data-a="make">Imprimir para stock</button><button type="button" class="sm ghost" data-a="edit">Editar</button></div></div>`}
+function renderStock(){
+ const f=sfilt.toLowerCase(),fs=carpetas();if(scarp!==null&&scarp!==''&&!fs.includes(scarp))scarp=null;
+ const all=Object.values(MOD).sort((a,b)=>num(a.num)-num(b.num));
+ let body;
+ if(f){const ms=all.filter(m=>[modRef(m),m.nombre,m.notas,m.carpeta].join(' ').toLowerCase().includes(f));
+  body=`<div class="mods">${ms.map(m=>modCard(m,true)).join('')||'<div class="note">Nada coincide con la búsqueda.</div>'}</div>`}
+ else if(scarp===null){const sin=all.filter(m=>!m.carpeta);
+  body=`<div class="mods">${fs.map(n=>{const ms=all.filter(m=>m.carpeta===n),u=ms.reduce((a,m)=>a+udsOf(m).length,0);
+   return`<button type="button" class="fold" data-f="${esc(n)}"><b>${esc(n)}</b><span class="muted">${ms.length} ${ms.length===1?'modelo':'modelos'} · ${u} ${u===1?'pieza':'piezas'} en stock</span></button>`}).join('')}
+   <button type="button" class="fold" id="addf" style="place-content:center;color:var(--slate)"><span style="font-weight:700">+ Nueva carpeta</span></button></div>
+   ${sin.length?`<h3 style="margin:20px 0 10px">${fs.length?'Sin carpeta':'Modelos'}</h3><div class="mods">${sin.map(m=>modCard(m)).join('')}</div>`:(fs.length?'':'<div class="note" style="margin-top:14px">Todavía no hay modelos. Crea una carpeta (por ejemplo «Seat Ibiza») o un modelo con «+ Nuevo modelo».</div>')}`}
+ else{const ms=all.filter(m=>(m.carpeta||'')===scarp),u=ms.reduce((a,m)=>a+udsOf(m).length,0);
+  body=`<div class="crumb"><button type="button" class="sm" id="fback">← Todas las carpetas</button><h3>📁 ${esc(scarp)}</h3><span class="muted">${ms.length} ${ms.length===1?'modelo':'modelos'} · ${u} ${u===1?'pieza':'piezas'} en stock</span>
+   <button type="button" class="sm ghost" id="fren">Cambiar nombre</button>${ms.length?'':'<button type="button" class="sm ghost" id="fdel" style="color:var(--red)">Borrar carpeta</button>'}</div>
+   <div class="mods">${ms.map(m=>modCard(m)).join('')||'<div class="note">Esta carpeta está vacía. Añade un modelo con «+ Nuevo modelo».</div>'}</div>`}
+ $('#v-stock').innerHTML=`<div class="bar"><h2>Stock de modelos</h2>
+  <input id="sq" class="search" type="search" placeholder="Buscar nº, nombre o carpeta" value="${esc(sfilt)}" aria-label="Buscar modelos">
+  <button class="pri" id="addmod">+ Nuevo modelo</button></div>
+ <p class="muted" style="margin-top:-8px">Organiza los modelos en carpetas (por ejemplo «Seat Ibiza»). Cada modelo lleva el mismo número que su carpeta en el ordenador (Pieza nº001) y dentro guardas cada pieza hecha con su tiempo, material y gramos. Al pulsar «Vendida» se descuenta del stock; si no hay, va a Planificación.</p>
+ ${body}`;
+ $('#addmod').onclick=()=>modEditor(null,scarp||'');
  const sq=$('#sq');sq.oninput=()=>{sfilt=sq.value;const p=sq.selectionStart;renderStock();const n=$('#sq');n.focus();n.setSelectionRange(p,p)};
+ document.querySelectorAll('#v-stock .fold[data-f]').forEach(b=>b.onclick=()=>{scarp=b.dataset.f;renderStock();scrollTo(0,0)});
+ const af=$('#addf');if(af)af.onclick=()=>folderDialog(null);
+ const fb=$('#fback');if(fb)fb.onclick=()=>{scarp=null;renderStock()};
+ const fr=$('#fren');if(fr)fr.onclick=()=>folderDialog(scarp);
+ const fd=$('#fdel');if(fd)fd.onclick=async()=>{if(!fd.dataset.sure){fd.dataset.sure=1;fd.textContent='Pulsa otra vez para borrarla';return}
+  const n=scarp;scarp=null;try{await saveCarpetas((S.carpetas||[]).filter(x=>x!==n));toast('Carpeta borrada')}catch{toast('No se pudo borrar')}renderStock()};
  document.querySelectorAll('#v-stock .mod').forEach(el=>el.onclick=e=>{const b=e.target.closest('button');if(!b)return;const m=MOD[el.dataset.id];
-  if(b.dataset.st){const v=Math.max(0,num(m.stock)+ +b.dataset.st);MOD[m.id]={...m,stock:v};renderStock();db.doc('modelos/'+m.id).update({stock:v}).catch(()=>toast('No se pudo guardar'))}
+  if(b.dataset.a==='uds')udsDialog(m.id,false);
+  if(b.dataset.a==='add')udsDialog(m.id,true);
   if(b.dataset.a==='edit')modEditor(m.id);
   if(b.dataset.a==='sell')sellDialog(m);
   if(b.dataset.a==='make')makeDialog(m);
  });
 }
-function modEditor(id){
- const m=id?{...MOD[id]}:{num:nextModNum(),nombre:'',mat:'pla',g:'',h:'',hPost:'',precio:'',stock:0,anunciado:false,notas:''};
+function folderDialog(old){
+ miniDialog(old?'Cambiar nombre de la carpeta':'Nueva carpeta',`<label>Nombre de la carpeta<input name="n" required value="${esc(old||'')}" placeholder="Ej.: Seat Ibiza"></label>`,old?'Guardar':'Crear carpeta',async fd=>{
+  const n=String(fd.get('n')||'').trim();if(!n)return toast('Falta el nombre');
+  if(n!==old&&carpetas().includes(n))return toast('Ya hay una carpeta con ese nombre');
+  try{
+   const l=(S.carpetas||[]).filter(x=>x!==old);l.push(n);await saveCarpetas([...new Set(l)]);
+   if(old)for(const m of Object.values(MOD).filter(m=>m.carpeta===old)){MOD[m.id]={...m,carpeta:n};await db.doc('modelos/'+m.id).update({carpeta:n})}
+   scarp=n;$('#dlg').close();renderStock();toast(old?'Carpeta renombrada':'Carpeta creada');
+  }catch{toast('No se pudo guardar')}});
+ const i=$('#xf [name=n]');i&&i.focus();
+}
+function modEditor(id,carp){
+ const m=id?{...MOD[id]}:{carpeta:carp||'',num:nextModNum(),nombre:'',mat:'pla',g:'',h:'',hPost:'',precio:'',stock:0,anunciado:false,notas:''};
  const draw=()=>{const c=modCalc(m);
  $('#dlg').innerHTML=`<form id="mf"><div class="dh"><h2>${id?esc(modRef(m)):'Nuevo modelo'}</h2><button type="button" id="mcl">Cerrar</button><button class="pri" type="submit">Guardar</button></div>
  <div class="ed"><div><div class="box"><h3>Modelo</h3>
   <div class="g2"><label>Nº de pieza (como la carpeta)<input type="number" min="1" step="1" data-m="num" value="${esc(m.num)}"></label>
   <label>Nombre<input data-m="nombre" value="${esc(m.nombre)}" required placeholder="Ej.: soporte de auriculares"></label></div>
+  <label style="margin-top:12px">Carpeta<select data-m="carpeta"><option value="">Sin carpeta</option>${carpetas().map(n=>`<option ${n===m.carpeta?'selected':''}>${esc(n)}</option>`).join('')}</select></label>
   <div class="g3" style="margin-top:12px"><label>Material<select data-m="mat">${S.materiales.map(x=>`<option value="${esc(x.id)}" ${x.id===m.mat?'selected':''}>${esc(x.nombre)}</option>`).join('')}</select></label>
-  <label>Gramos por pieza<input type="number" inputmode="decimal" min="0" step="0.1" data-m="g" value="${esc(m.g)}"></label>
-  <label>Horas por pieza (Bambu Studio)<input type="number" inputmode="decimal" min="0" step="0.05" data-m="h" value="${esc(m.h)}"></label>
+  <label>Gramos por pieza (referencia)<input type="number" inputmode="decimal" min="0" step="0.1" data-m="g" value="${esc(m.g)}"></label>
+  <label>Horas por pieza (referencia, Bambu Studio)<input type="number" inputmode="decimal" min="0" step="0.05" data-m="h" value="${esc(m.h)}"></label>
   <label>Postprocesado (h)<input type="number" inputmode="decimal" min="0" step="0.25" data-m="hPost" value="${esc(m.hPost)}"></label>
   <label>Precio de venta (€)<input type="number" inputmode="decimal" min="0" step="0.5" data-m="precio" value="${esc(m.precio)}"></label>
-  <label>Unidades en stock<input type="number" min="0" step="1" data-m="stock" value="${esc(m.stock)}"></label></div>
+  </div>
   <label class="chk"><input type="checkbox" data-m="anunciado" ${m.anunciado?'checked':''}> Anunciado en Wallapop</label>
   <label style="margin-top:12px">Notas<textarea data-m="notas">${esc(m.notas)}</textarea></label>
   ${id?`<button type="button" class="sm ghost" id="mdel" style="margin-top:12px;color:var(--red)">Borrar modelo</button>`:''}</div></div>
@@ -644,7 +689,7 @@ function modEditor(id){
   try{await db.doc('modelos/'+id).delete();toast('Modelo borrado');$('#dlg').close()}catch{toast('No se pudo borrar')}};
  f.onsubmit=async e=>{e.preventDefault();if(!String(m.nombre).trim())return toast('Falta el nombre');
   const n=Math.round(num(m.num));if(Object.values(MOD).some(x=>x.id!==id&&num(x.num)===n))return toast('Ya hay un modelo con el nº '+String(n).padStart(3,'0'));
-  const data={num:n,nombre:m.nombre,mat:m.mat,g:num(m.g),h:num(m.h),hPost:num(m.hPost),precio:num(m.precio),stock:Math.max(0,Math.round(num(m.stock))),anunciado:!!m.anunciado,notas:m.notas||'',ts:Date.now()};
+  const data={num:n,carpeta:m.carpeta||'',nombre:m.nombre,mat:m.mat,g:num(m.g),h:num(m.h),hPost:num(m.hPost),precio:num(m.precio),uds:id?udsOf(MOD[id]||m):[],stock:id?udsOf(MOD[id]||m).length:0,anunciado:!!m.anunciado,notas:m.notas||'',ts:Date.now()};
   try{await db.doc('modelos/'+(id||'m'+Date.now().toString(36))).set(data);toast('Modelo guardado');$('#dlg').close()}catch{toast('No se pudo guardar')}};
  };
  draw();if(!$('#dlg').open)$('#dlg').showModal();
@@ -663,7 +708,7 @@ function modOrder(m,extra){
 }
 function sellDialog(m){
  const dl=addBizDays(new Date(),num(S.diasWallapop)||5);
- miniDialog('Vendida: '+esc(modRef(m)),`<p style="margin:0 0 12px"><b>${esc(m.nombre)}</b> · hay <b>${esc(num(m.stock))}</b> en stock</p>
+ miniDialog('Vendida: '+esc(modRef(m)),`<p style="margin:0 0 12px"><b>${esc(m.nombre)}</b> · hay <b>${udsOf(m).length}</b> en stock</p>
  <div class="g2"><label>Unidades vendidas<input type="number" name="cant" min="1" step="1" value="1"></label>
  <label>Comprador (usuario de Wallapop)<input name="cliente" required></label>
  <label>Precio total cobrado (€)<input type="number" name="precio" min="0" step="0.01" data-u="${esc(num(m.precio))}" value="${esc(num(m.precio)||'')}"></label>
@@ -671,15 +716,15 @@ function sellDialog(m){
  <p class="muted" style="font-size:14px;margin:12px 0 0">Se guarda como pagado. Si es por Wallapop, la fecha límite de envío será el ${esc(fmtDay(+dl))} (${esc(num(S.diasWallapop)||5)} días laborables).</p>`,'Registrar venta',async fd=>{
   const cant=Math.max(1,Math.round(num(fd.get('cant')))),cli=String(fd.get('cliente')||'').trim(),pago=fd.get('pago'),precio=num(fd.get('precio'));
   if(!cli)return toast('Falta el comprador');
-  const desde=Math.min(cant,num(m.stock)),falta=cant-desde;
+  const all=udsOf(m),desde=Math.min(cant,all.length),falta=cant-desde;
   const o=modOrder(m,{cliente:cli,pago,pagado:true,origen:'stock',desdeStock:desde,
    estado:falta?'aceptado':'listo',aceptadoEn:Date.now(),limite:pago==='wallapop'?isoDay(dl):'',
    notas:desde?`${desde} de stock${falta?`, ${falta} por imprimir`:''}`:'Sin stock: hay que imprimirla'});
   o.q.piezas[0].cant=Math.max(1,falta);o.q.precio=precio||'';if(!falta)o.q.piezas[0].cant=cant;
   if(!falta)o.sinImprimir=true;
-  o.precioFinal=precio;
+  o.precioFinal=precio;if(desde)o.udsVendidas=all.slice(0,desde);
   try{
-   if(desde){await db.doc('modelos/'+m.id).update({stock:num(m.stock)-desde})}
+   if(desde)await saveUds(m,all.slice(desde));
    await db.doc('pedidos/p'+Date.now().toString(36)+Math.random().toString(36).slice(2,5)).set(o);
    toast(falta?`Pedido ${o.ref} creado: ${falta} a Planificación`:`Pedido ${o.ref} listo para enviar`);$('#dlg').close();
   }catch{toast('No se pudo registrar')}
@@ -688,7 +733,7 @@ function sellDialog(m){
 function makeDialog(m){
  miniDialog('Imprimir para stock: '+esc(modRef(m)),`<p style="margin:0 0 12px"><b>${esc(m.nombre)}</b> · ${hrs(num(m.h))} por pieza</p>
  <label>Cuántas quieres imprimir<input type="number" name="cant" min="1" step="1" value="1"></label>
- <p class="muted" style="font-size:14px;margin:12px 0 0">Se crea un pedido interno que aparece en Planificación. Cuando lo pases a «Listo», las piezas se suman solas al stock.</p>`,'Mandar a planificación',async fd=>{
+ <p class="muted" style="font-size:14px;margin:12px 0 0">Se crea un pedido interno que aparece en Planificación. Cuando lo pases a «Listo», las piezas se suman solas al stock con el tiempo de su placa; luego puedes corregirlo en «Ver piezas».</p>`,'Mandar a planificación',async fd=>{
   const cant=Math.max(1,Math.round(num(fd.get('cant'))));
   const o=modOrder(m,{cliente:'Stock',pago:'efectivo',pagado:true,origen:'stock',paraStock:true,estado:'aceptado',aceptadoEn:Date.now(),limite:''});
   o.q.piezas[0].cant=cant;o.q.precio='';
@@ -699,7 +744,36 @@ async function stockOnEstado(o,n){
  if(!o.paraStock||o.stockSumado||!['listo','entregado'].includes(n))return;
  const m=MOD[o.modelo];if(!m)return;
  const cant=piezas(o.q||{}).reduce((a,x)=>a+(num(x.cant)||1),0);
- try{await db.doc('modelos/'+m.id).update({stock:num(m.stock)+cant});await db.doc('pedidos/'+o.id).update({stockSumado:true});toast(cant+' sumadas al stock de '+modRef(m))}catch{toast('No se pudo sumar al stock')}
+ const pz=piezas(o.q||{})[0]||{},add=[];
+ for(let k=0;k<cant;k++){const pl=(o.plan||{})[pidOf(pz,0)+'_'+k]?.placa,P0=pl&&P[pl],n=pl?unitsIn(pl).length:0;
+  add.push(newUd(m,{mat:pz.m||m.mat,g:num(pz.g)||num(m.g)||'',h:P0&&num(P0.horas)&&n?Math.round(num(P0.horas)/n*100)/100:(num(pz.h)||num(m.h)||''),notas:'Pedido '+(o.ref||'')}))}
+ try{await saveUds(m,[...udsOf(m),...add]);await db.doc('pedidos/'+o.id).update({stockSumado:true});toast(cant+' sumadas al stock de '+modRef(m))}catch{toast('No se pudo sumar al stock')}
+}
+function udsDialog(id,add){
+ const m=MOD[id];if(!m)return;const uds=udsOf(m).map(u=>({...u}));if(add)uds.push(newUd(m));
+ const row=(u,i)=>`<div class="ud" data-i="${i}"><span class="mref">#${i+1}</span>
+  <label>Material<select data-u="mat">${S.materiales.map(x=>`<option value="${esc(x.id)}" ${x.id===u.mat?'selected':''}>${esc(x.nombre)}</option>`).join('')}</select></label>
+  <label>Tiempo de máquina (h)<input type="number" inputmode="decimal" min="0" step="0.05" data-u="h" value="${esc(u.h)}"></label>
+  <label>Material gastado (g)<input type="number" inputmode="decimal" min="0" step="0.1" data-u="g" value="${esc(u.g)}"></label>
+  <label>Fecha<input type="date" data-u="fecha" value="${esc(u.fecha||'')}"></label>
+  <span class="uc" title="Coste de esta pieza">${eur(udCoste(m,u))}</span>
+  <button type="button" class="sm ghost" data-del aria-label="Quitar esta pieza">✕</button></div>`;
+ const draw=()=>{
+  $('#dlg').innerHTML=`<form id="uf"><div class="dh"><h2>${esc(modRef(m))}: piezas en stock</h2><button type="button" id="ucl">Cerrar</button><button class="pri" type="submit">Guardar</button></div>
+  <div style="padding:20px"><div class="box"><p class="muted" style="margin:0 0 8px">${esc(m.nombre)}. Cada fila es una pieza que tenéis hecha. Apunta lo que tardó de verdad la máquina, el material y los gramos que gastó.</p>
+  <div id="udl">${uds.map(row).join('')||'<div class="note">No hay piezas en stock.</div>'}</div>
+  <button type="button" class="sm" id="uadd" style="margin-top:12px">+ Añadir pieza</button></div></div></form>`;
+  const f=$('#uf');
+  f.addEventListener('input',e=>{const el=e.target,r=el.closest('.ud');if(!r||!el.dataset.u)return;const u=uds[+r.dataset.i];u[el.dataset.u]=el.value;r.querySelector('.uc').textContent=eur(udCoste(m,u))});
+  f.addEventListener('click',e=>{const d=e.target.closest('[data-del]');if(!d)return;uds.splice(+d.closest('.ud').dataset.i,1);draw()});
+  $('#uadd').onclick=()=>{const last=uds[uds.length-1];uds.push(newUd(m,last?{mat:last.mat,g:last.g,h:last.h}:{}));draw();const r=[...document.querySelectorAll('#udl .ud')].pop();r&&r.querySelector('[data-u=h]').focus()};
+  $('#ucl').onclick=()=>$('#dlg').close();
+  f.onsubmit=async e=>{e.preventDefault();
+   const clean=uds.map(u=>({id:u.id,mat:u.mat,g:num(u.g),h:num(u.h),fecha:u.fecha||'',notas:u.notas||''}));
+   try{await saveUds(m,clean);toast('Stock guardado: '+clean.length+(clean.length===1?' pieza':' piezas'));$('#dlg').close();renderStock()}catch{toast('No se pudo guardar')}};
+ };
+ draw();if(!$('#dlg').open)$('#dlg').showModal();
+ if(add){const r=[...document.querySelectorAll('#udl .ud')].pop();r&&r.querySelector('[data-u=h]').focus()}
 }
 
 /* ---------- planificación (placas) ---------- */
